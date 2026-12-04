@@ -63,6 +63,23 @@ jobs:
               c = c[:idx] + "\n" + old_block + "\n" + c[idx:]
               with open("include/linux/cred.h", "w") as f:
                   f.write(c)
+
+          with open("include/linux/susfs.h", "r") as f:
+              sh = f.read()
+          if "susfs_set_current_proc_umounted" not in sh:
+              helper = """
+          #include <linux/sched.h>
+          static inline void susfs_set_current_proc_umounted(void) {
+          \tcurrent->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
+          }
+          static inline bool susfs_is_current_proc_umounted(void) {
+          \treturn (current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) != 0;
+          }
+          """
+              idx = sh.rfind("#endif")
+              sh = sh[:idx] + helper + "\n" + sh[idx:]
+              with open("include/linux/susfs.h", "w") as f:
+                  f.write(sh)
           '
 
       - name: Checkout Eva GCC ARM64
@@ -101,7 +118,7 @@ jobs:
           make -j$(nproc --all) O=out \
             CROSS_COMPILE=aarch64-elf- \
             CROSS_COMPILE_ARM32=arm-eabi- \
-            KCFLAGS="-Wno-array-bounds -Wno-dangling-pointer -Wno-stringop-overread -Wno-address" \
+            KCFLAGS="-Wno-error -Wno-array-bounds -Wno-dangling-pointer -Wno-stringop-overread -Wno-address" \
             Image.gz-dtb
 
       - name: Package AnyKernel3
