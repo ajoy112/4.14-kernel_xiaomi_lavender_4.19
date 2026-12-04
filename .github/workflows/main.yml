@@ -14,7 +14,7 @@ jobs:
       - name: Install Build Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git git-lfs libssl-dev libelf-dev python3 zip wget zstd
+          sudo apt-get install -y bc bison build-essential ccache curl flex git git-lfs libssl-dev libelf-dev python3 zip wget zstd gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
       - name: Checkout Kernel Source
         uses: actions/checkout@v4
@@ -47,10 +47,9 @@ jobs:
           export KBUILD_BUILD_USER="lavender"
           export KBUILD_BUILD_HOST="github"
 
-          make O=out CC=clang LLVM_IAS=1 $DEFCONFIG
+          make O=out $DEFCONFIG
           make -j$(nproc --all) O=out \
             CC=clang \
-            LLVM_IAS=1 \
             AR=llvm-ar \
             NM=llvm-nm \
             OBJCOPY=llvm-objcopy \
