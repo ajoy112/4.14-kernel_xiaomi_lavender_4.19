@@ -131,6 +131,7 @@ jobs:
           echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y" >> arch/arm64/configs/lavender_defconfig
+          echo "# CONFIG_KALLSYMS_BASE_RELATIVE is not set" >> arch/arm64/configs/lavender_defconfig
 
           python3 -c '
           with open("include/linux/cred.h", "r") as f: c = f.read()
@@ -175,6 +176,7 @@ jobs:
           export KBUILD_BUILD_HOST="github"
 
           make O=out $DEFCONFIG
+          ./scripts/config --file out/.config -d KALLSYMS_BASE_RELATIVE
           make -j$(nproc --all) O=out \
             CROSS_COMPILE=aarch64-elf- \
             CROSS_COMPILE_ARM32=arm-eabi- \
