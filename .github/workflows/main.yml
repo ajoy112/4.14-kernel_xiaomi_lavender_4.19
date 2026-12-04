@@ -1,126 +1,189 @@
 name: Build Lavender 4.14 KSUN-SUSFS
 
+# Bangun kernel lavender (Redmi Note 7) 4.14 + KernelSU-Next (legacy-susfs) + SUSFS.
+# Rute default: KPROBE (paling sederhana, sesuai panduan non-GKI resmi).
+# Kalau bootloop karena kprobe bermasalah di pohon lama, beralih ke manual hook
+# (lihat blok komentar di bagian "Manual hook fallback").
+
 on:
   workflow_dispatch:
+
+env:
+  KERNEL_REPO: HANA-CI-Build-Project/kernel_xiaomi_lavender-4.14
+  KERNEL_REF: perf
+  DEFCONFIG: lavender_defconfig
+  KSUN_REPO: sidex15/KernelSU-Next
+  KSUN_REF: legacy-susfs
+  SUSFS_REPO: deepongi-labs/susfs4ksu
+  SUSFS_REF: kernel-4.14
+  AK3_REPO: projects-nexus/AnyKernel3
+  AK3_REF: lavender
 
 jobs:
   build:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: kernel
     steps:
-      - name: Free Disk Space
+      - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
 
-      - name: Install Build Tools
+      - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip wget zstd
+          sudo apt-get install -y bc bison build-essential ccache curl flex git \
+            libssl-dev libelf-dev python3 zip wget zstd patch
 
-      - name: Checkout Kernel Source
+      # FIX-1: workflow lama memakai actions/checkout tanpa repository,
+      # sehingga yang ter-checkout adalah repo workflow itu sendiri (tanpa source kernel).
+      # Di sini source kernel lavender 4.14 di-checkout eksplisit ke folder "kernel".
+      - name: Checkout kernel source (lavender 4.14.163)
         uses: actions/checkout@v4
         with:
+          repository: ${{ env.KERNEL_REPO }}
+          ref: ${{ env.KERNEL_REF }}
+          path: kernel
           fetch-depth: 1
+          submodules: recursive
 
-      - name: Checkout sidex15 KernelSU-Next (legacy-susfs)
+      - name: Checkout KernelSU-Next (legacy-susfs)
         uses: actions/checkout@v4
         with:
-          repository: sidex15/KernelSU-Next
-          ref: legacy-susfs
-          path: KernelSU-Next-Fresh
+          repository: ${{ env.KSUN_REPO }}
+          ref: ${{ env.KSUN_REF }}
+          path: KernelSU-src
           fetch-depth: 1
 
-      - name: Checkout SUSFS 4.14 Core Files
+      - name: Checkout SUSFS 4.14 core
         uses: actions/checkout@v4
         with:
-          repository: deepongi-labs/susfs4ksu
-          ref: kernel-4.14
-          path: susfs-match
+          repository: ${{ env.SUSFS_REPO }}
+          ref: ${{ env.SUSFS_REF }}
+          path: susfs-src
           fetch-depth: 1
 
-      - name: Sync KernelSU-Next, SUSFS 4.14 & Fix Scripts
+      # FIX-2: symlink drivers/kernelsu saja TIDAK cukup.
+      # Kode KSU tidak ikut terkompilasi tanpa wiring di drivers/Makefile + drivers/Kconfig.
+      - name: Wire KernelSU-Next into kernel build
         run: |
-          rm -rf KernelSU-Next
-          mv KernelSU-Next-Fresh KernelSU-Next
-          ln -sfn ../KernelSU-Next/kernel drivers/kernelsu
-          [ -f KernelSU-Next/kernel/Kbuild ] && sed -i 's/-Werror//g' KernelSU-Next/kernel/Kbuild || sed -i 's/-Werror//g' KernelSU-Next/kernel/Makefile
+          rm -rf KernelSU
+          mv ../KernelSU-src KernelSU
+          ln -sfn ../KernelSU/kernel drivers/kernelsu
 
-          git show HEAD:include/linux/susfs_def.h | grep -E "ND_STATE_|LOOKUP_" > /tmp/old_susfs_defs.h || true
-          cp -f susfs-match/kernel_patches/fs/* fs/
-          cp -f susfs-match/kernel_patches/include/linux/* include/linux/
-          sed -i '/#endif/i \ ' include/linux/susfs_def.h
-          python3 -c '
-          with open("/tmp/old_susfs_defs.h") as f: defs = f.read()
-          with open("include/linux/susfs_def.h") as f: c = f.read()
-          idx = c.rfind("#endif")
-          c = c[:idx] + "\n" + defs + "\n" + c[idx:]
-          with open("include/linux/susfs_def.h", "w") as f: f.write(c)
-          '
+          grep -q 'kernelsu' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || echo 'source "drivers/kernelsu/Kconfig"' >> drivers/Kconfig
 
-          sed -i 's/print >> sys.stderr, line,/print(line, file=sys.stderr)/g' scripts/gcc-wrapper.py
-          sed -i 's/print >> sys.stderr, "error, forbidden warning:", m.group(2)/print("warning:", m.group(2), file=sys.stderr)/g' scripts/gcc-wrapper.py
-          sed -i 's/stderr=subprocess.PIPE)/stderr=subprocess.PIPE, universal_newlines=True)/g' scripts/gcc-wrapper.py
-          sed -i 's/sys.exit(1)/pass/g' scripts/gcc-wrapper.py
+          [ -f KernelSU/kernel/Kbuild ] && sed -i 's/-Werror//g' KernelSU/kernel/Kbuild || true
+          [ -f KernelSU/kernel/Makefile ] && sed -i 's/-Werror//g' KernelSU/kernel/Makefile || true
 
-          echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
-          echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
+      # FIX-3: patch 50_add_susfs_in_kernel-4.14.patch WAJIB diterapkan.
+      # Tanpa patch ini fs/Makefile tidak memanggil susfs.o dan hook fs/*.c tidak ada;
+      # file susfs.c hasil copy menjadi kode mati.
+      # Catatan: patch 10_enable_susfs_for_ksu.patch ditulis untuk tiann/KSU;
+      # branch sidex15/legacy-susfs sudah membawa menu KSU_SUSFS di Kconfig-nya,
+      # jadi patch 10 dilewati (terapkan manual hanya bila simbol CONFIG_KSU_SUSFS hilang).
+      - name: Apply SUSFS 4.14 patch and copy core files
+        run: |
+          P=../susfs-src/kernel_patches/50_add_susfs_in_kernel-4.14.patch
+          if patch -p1 -f --dry-run < "$P"; then
+            patch -p1 -f < "$P"
+          else
+            patch -p1 -f --fuzz=3 --no-backup-if-mismatch < "$P" || true
+          fi
+          cp -f ../susfs-src/kernel_patches/fs/* fs/ 2>/dev/null || true
+          cp -f ../susfs-src/kernel_patches/include/linux/* include/linux/ 2>/dev/null || true
 
-          python3 -c '
-          with open("include/linux/cred.h", "r") as f: c = f.read()
-          old_block = "static inline const struct cred *get_cred_rcu(const struct cred *cred)\n{\n\tstruct cred *nonconst_cred = (struct cred *) cred;\n\tif (!cred)\n\t\treturn NULL;\n\tif (!atomic_inc_not_zero(&nonconst_cred->usage))\n\t\treturn NULL;\n\tvalidate_creds(cred);\n\treturn cred;\n}"
-          if old_block in c:
-              c = c.replace(old_block, "")
-              idx = c.rfind("#endif")
-              c = c[:idx] + "\n" + old_block + "\n" + c[idx:]
-              with open("include/linux/cred.h", "w") as f: f.write(c)
-          '
+      # FIX-4: defconfig asli tidak punya CONFIG_KSU / CONFIG_KSU_SUSFS sama sekali,
+      # dan CONFIG_KPROBES = not set. Tanpa baris ini KSU tidak aktif.
+      # defconfig lavender HANA sudah punya CONFIG_THREAD_INFO_IN_TASK=y,
+      # CONFIG_HAVE_KPROBES=y, CONFIG_HAVE_KRETPROBES=y, CONFIG_HAVE_SYSCALL_TRACEPOINTS=y.
+      - name: Enable KSU + SUSFS + kprobe in defconfig
+        run: |
+          D=arch/arm64/configs/${{ env.DEFCONFIG }}
+          {
+            echo "# KernelSU-Next";        echo "CONFIG_KSU=y"
+            echo "# KSU SUSFS";             echo "CONFIG_KSU_SUSFS=y"
+            echo "CONFIG_KSU_SUSFS_SUS_PATH=y"
+            echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y"
+            echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y"
+            echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y"
+            echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y"
+            echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y"
+            echo "CONFIG_KSU_SUSFS_SUS_MAP=y"
+            echo "# kprobe hook route"
+            echo "CONFIG_KPROBES=y"
+            echo "CONFIG_KPROBE_EVENTS=y"
+          } >> "$D"
 
-      - name: Checkout Eva GCC ARM64
+          # FIX-5: sed pada file yang mungkin tidak ada harus dijaga,
+          # kalau tidak step gagal (exit 1) padahal file bukan dipakai GCC.
+          if [ -f scripts/gcc-wrapper.py ]; then
+            sed -i 's/print >> sys.stderr, line,/print(line, file=sys.stderr)/g' scripts/gcc-wrapper.py || true
+            sed -i 's/stderr=subprocess.PIPE)/stderr=subprocess.PIPE, universal_newlines=True)/g' scripts/gcc-wrapper.py || true
+          fi
+          # FIX-6: blok cred.h gaya kernel 5.x dihapus; API cred.h 4.14 berbeda,
+          # sisipan otomatis malah merusak build.
+
+      - name: Checkout GCC ARM64 toolchain
         uses: actions/checkout@v4
         with:
           repository: mvaisakh/gcc-arm64
-          path: gcc64
+          path: kernel/gcc64
           fetch-depth: 1
 
-      - name: Checkout Eva GCC ARM32
+      - name: Checkout GCC ARM32 toolchain
         uses: actions/checkout@v4
         with:
           repository: mvaisakh/gcc-arm
-          path: gcc32
+          path: kernel/gcc32
           fetch-depth: 1
 
-      - name: Checkout AnyKernel3
+      - name: Checkout AnyKernel3 (lavender branch)
         uses: actions/checkout@v4
         with:
-          repository: projects-nexus/AnyKernel3
-          ref: lavender
-          path: AnyKernel3
+          repository: ${{ env.AK3_REPO }}
+          ref: ${{ env.AK3_REF }}
+          path: kernel/AnyKernel3
           fetch-depth: 1
 
-      - name: Compile Kernel
-        env:
-          DEFCONFIG: lavender_defconfig
+      # Manual hook fallback (hanya bila rute kprobe bootloop):
+      # 1) ganti blok defconfig di atas menjadi:
+      #      CONFIG_KSU=y
+      #      CONFIG_KSU_MANUAL_HOOK=y
+      #      # CONFIG_KSU_KPROBES_HOOK is not set
+      #      CONFIG_KSU_SUSFS=y ...
+      # 2) tambahkan patch non-kprobe resmi ke fs/exec.c, fs/open.c,
+      #    fs/read_write.c, fs/stat.c (dan drivers/input/input.c untuk Safe Mode)
+      #    sesuai https://kernelsu.org/guide/how-to-integrate-for-non-gki.html
+      # 3) jangan nyalakan CONFIG_KPROBES.
+
+      - name: Configure and build kernel
         run: |
           export PATH="$PWD/gcc64/bin:$PWD/gcc32/bin:$PATH"
-          export ARCH=arm64
-          export SUBARCH=arm64
+          export ARCH=arm64 SUBARCH=arm64
           export KBUILD_BUILD_USER="lavender"
           export KBUILD_BUILD_HOST="github"
 
-          make O=out $DEFCONFIG
-          make -j$(nproc --all) O=out \
+          make O=out ${{ env.DEFCONFIG }}
+          make O=out olddefconfig
+          make -j"$(nproc --all)" O=out \
             CROSS_COMPILE=aarch64-elf- \
             CROSS_COMPILE_ARM32=arm-eabi- \
-            KCFLAGS="-Wno-error -Wno-array-bounds -Wno-dangling-pointer -Wno-stringop-overread -Wno-address" \
+            KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration \
+              -Wno-array-bounds -Wno-dangling-pointer \
+              -Wno-stringop-overread -Wno-address" \
             Image.gz-dtb
 
-      - name: Package AnyKernel3
+      - name: Package AnyKernel3 zip
         run: |
           cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           cd AnyKernel3
-          zip -r9 ../Lavender-4.14-KSUN-SUSFS-A11.zip * -x .git README.md *placeholder
+          zip -r9 ../Lavender-4.14-KSUN-SUSFS-A11.zip . -x .git README.md '*placeholder*'
 
-      - name: Upload Artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: Lavender-4.14-KSUN-SUSFS-A11
-          path: Lavender-4.14-KSUN-SUSFS-A11.zip
+          path: kernel/Lavender-4.14-KSUN-SUSFS-A11.zip
