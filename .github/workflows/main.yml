@@ -21,28 +21,29 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Checkout Fresh KernelSU-Next (legacy)
+      - name: Checkout sidex15 KernelSU-Next (legacy-susfs)
         uses: actions/checkout@v4
         with:
-          repository: KernelSU-Next/KernelSU-Next
-          ref: legacy
+          repository: sidex15/KernelSU-Next
+          ref: legacy-susfs
           path: KernelSU-Next-Fresh
           fetch-depth: 1
 
-      - name: Checkout SUSFS Patch Matching fs/susfs.c
+      - name: Checkout Matching SUSFS 4.14 Core Files
         uses: actions/checkout@v4
         with:
-          repository: devnoname120/susfs4ksu-toco
-          ref: kernel-4.14-backport
-          path: susfs-ref
+          repository: rifsxd/susfs4ksu
+          ref: kernel-4.14
+          path: susfs-match
           fetch-depth: 1
 
-      - name: Sync KernelSU-Next & Apply Matching SUSFS Patch
+      - name: Sync KernelSU-Next, SUSFS Core & Fix Scripts
         run: |
           rm -rf KernelSU-Next
           mv KernelSU-Next-Fresh KernelSU-Next
           ln -sfn ../KernelSU-Next/kernel drivers/kernelsu
-          patch -d KernelSU-Next -p1 < susfs-ref/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch
+          cp -f susfs-match/kernel_patches/fs/* fs/
+          cp -f susfs-match/kernel_patches/include/linux/* include/linux/
           [ -f KernelSU-Next/kernel/Kbuild ] && sed -i 's/-Werror//g' KernelSU-Next/kernel/Kbuild || sed -i 's/-Werror//g' KernelSU-Next/kernel/Makefile
 
           sed -i 's/print >> sys.stderr, line,/print(line, file=sys.stderr)/g' scripts/gcc-wrapper.py
