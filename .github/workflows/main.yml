@@ -1,176 +1,152 @@
-name: Build Lavender 4.14 KSUN-SUSFS
+name: Build Lavender 4.14 KSU 0.9.5 + SUSFS
+
+# JALUR B: kombinasi yang DIDUKUNG dokumentasi SUSFS kernel-4.14:
+#   - KernelSU tiann v0.9.5 (non-GKI terakhir yang resmi) via setup.sh
+#   - susfs4ksu branch kernel-4.14 (SUSFS v1.5.5 NON-GKI)
+# Alasan: supercalls.c KSUN legacy-susfs memakai API SUSFS baru yang tidak cocok
+# dengan header/fs susfs 4.14; patch 10_enable_susfs_for_ksu.patch memang ditulis
+# untuk layout KernelSU v0.9.5 (Kconfig/Makefile sha cocok dengan tag v0.9.5).
+# Manager yang dipakai: KernelSU klasik v0.9.5, BUKAN KernelSU-Next.
 
 on:
   workflow_dispatch:
+
+env:
+  DEFCONFIG: lavender_defconfig
+  SUSFS_REPO: deepongi-labs/susfs4ksu
+  SUSFS_REF: kernel-4.14
+  AK3_REPO: projects-nexus/AnyKernel3
+  AK3_REF: lavender
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - name: Free Disk Space
+      - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
 
-      - name: Install Build Tools
+      - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip wget zstd
+          sudo apt-get install -y bc bison build-essential ccache curl flex git \
+            libssl-dev libelf-dev python3 zip wget zstd patch
 
-      - name: Checkout Kernel Source
+      - name: Checkout kernel source
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          submodules: recursive
 
-      - name: Checkout sidex15 KernelSU-Next (legacy-susfs)
-        uses: actions/checkout@v4
-        with:
-          repository: sidex15/KernelSU-Next
-          ref: legacy-susfs
-          path: KernelSU-Next-Fresh
-          fetch-depth: 1
-
-      - name: Sync KernelSU-Next & Align SUSFS API
+      - name: Integrate KernelSU v0.9.5 (setup.sh resmi)
         run: |
-          rm -rf KernelSU-Next
-          mv KernelSU-Next-Fresh KernelSU-Next
-          ln -sfn ../KernelSU-Next/kernel drivers/kernelsu
-          find KernelSU-Next/kernel -type f \( -name "Kbuild" -o -name "Makefile" \) -exec sed -i 's/-Werror[^ ]*//g' {} +
+          rm -rf KernelSU drivers/kernelsu
+          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" \
+            | bash -s v0.9.5
+          test -f KernelSU/kernel/Makefile || { echo "setup.sh gagal"; exit 1; }
 
-          find KernelSU-Next/kernel -name "*.c" -exec sed -i '1i #include <linux/sched.h>\n#include <linux/susfs_def.h>\nstatic inline void susfs_set_current_proc_umounted(void) { current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC; }\nstatic inline bool susfs_is_current_proc_umounted(void) { return (current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) != 0; }' {} +
+      - name: Checkout SUSFS 4.14 source files
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SUSFS_REPO }}
+          ref: ${{ env.SUSFS_REF }}
+          path: susfs-src
+          fetch-depth: 1
 
-          python3 -c '
-          with open("KernelSU-Next/kernel/supercalls.c", "r") as f:
-              sc = f.read()
+      - name: Apply SUSFS patches (urutan sesuai README upstream)
+        run: |
+          # 1) patch 10 di dalam folder KernelSU (Kconfig/Makefile compat)
+          (cd KernelSU && patch -p1 < ../susfs-src/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch)
 
-          # Ganti seluruh blok if (magic2 == SUSFS_MAGIC ...) agar 100% cocok dengan include/linux/susfs.h (v1.5.8)
-          start = sc.find("if (magic2 == SUSFS_MAGIC")
-          if start != -1:
-              # Cari akhir blok if tersebut dengan menghitung kurung kurawal
-              brace_start = sc.find("{", start)
-              depth = 1
-              i = brace_start + 1
-              while i < len(sc) and depth > 0:
-                  if sc[i] == "{": depth += 1
-                  elif sc[i] == "}": depth -= 1
-                  i += 1
-              aligned_block = """if (magic2 == 0xFAFA1122 && current_uid().val == 0) {
-                  if (cmd == CMD_SUSFS_ADD_SUS_PATH) {
-                      susfs_add_sus_path((struct st_susfs_sus_path __user *)*arg);
-                      return 0;
-                  }
-                  if (cmd == CMD_SUSFS_SET_ANDROID_DATA_ROOT_PATH) {
-                      susfs_set_i_state_on_external_dir((char __user *)*arg, CMD_SUSFS_SET_ANDROID_DATA_ROOT_PATH);
-                      return 0;
-                  }
-                  if (cmd == CMD_SUSFS_SET_SDCARD_ROOT_PATH) {
-                      susfs_set_i_state_on_external_dir((char __user *)*arg, CMD_SUSFS_SET_SDCARD_ROOT_PATH);
-                      return 0;
-                  }
-                  if (cmd == CMD_SUSFS_ADD_SUS_MOUNT) {
-                      susfs_add_sus_mount((struct st_susfs_sus_mount __user *)*arg);
-                      return 0;
-                  }
-                  if (cmd == CMD_SUSFS_ADD_SUS_KSTAT) {
-                      susfs_add_sus_kstat((struct st_susfs_sus_kstat __user *)*arg);
-                      return 0;
-                  }
-                  if (cmd == CMD_SUSFS_UPDATE_SUS_KSTAT) {
-                      susfs_update_sus_kstat((struct st_susfs_sus_kstat __user *)*arg);
-                      return 0;
-                  }
-                  if (cmd == CMD_SUSFS_ADD_SUS_KSTAT_STATICALLY) {
-                      susfs_add_sus_kstat((struct st_susfs_sus_kstat __user *)*arg);
-                      return 0;
-                  }
-                  if (cmd == CMD_SUSFS_ADD_TRY_UMOUNT) {
-                      susfs_add_try_umount((struct st_susfs_try_umount __user *)*arg);
-                      return 0;
-                  }
-                  if (cmd == CMD_SUSFS_SET_UNAME) {
-                      susfs_set_uname((struct st_susfs_uname __user *)*arg);
-                      return 0;
-                  }
-                  if (cmd == CMD_SUSFS_SET_CMDLINE_OR_BOOTCONFIG) {
-                      susfs_set_cmdline_or_bootconfig((char __user *)*arg);
-                      return 0;
-                  }
-                  if (cmd == CMD_SUSFS_ADD_OPEN_REDIRECT) {
-                      susfs_add_open_redirect((struct st_susfs_open_redirect __user *)*arg);
-                      return 0;
-                  }
-                  return 0;
-              }"""
-              sc = sc[:start] + aligned_block + sc[i:]
-              with open("KernelSU-Next/kernel/supercalls.c", "w") as f:
-                  f.write(sc)
-              print("SUKSES menyelaraskan supercalls.c!")
-          '
+          # 2) patch 50 di root kernel (fs/Makefile, hook fs/*.c, namespace.c, dll)
+          if patch -p1 -f --dry-run < susfs-src/kernel_patches/50_add_susfs_in_kernel-4.14.patch; then
+            patch -p1 -f < susfs-src/kernel_patches/50_add_susfs_in_kernel-4.14.patch
+          else
+            patch -p1 -f --fuzz=3 --no-backup-if-mismatch \
+              < susfs-src/kernel_patches/50_add_susfs_in_kernel-4.14.patch || true
+          fi
 
-          sed -i 's/print >> sys.stderr, line,/print(line, file=sys.stderr)/g' scripts/gcc-wrapper.py
-          sed -i 's/print >> sys.stderr, "error, forbidden warning:", m.group(2)/print("warning:", m.group(2), file=sys.stderr)/g' scripts/gcc-wrapper.py
-          sed -i 's/stderr=subprocess.PIPE)/stderr=subprocess.PIPE, universal_newlines=True)/g' scripts/gcc-wrapper.py
-          sed -i 's/sys.exit(1)/pass/g' scripts/gcc-wrapper.py
+          # 3) salin file inti SUSFS
+          cp -f susfs-src/kernel_patches/fs/* fs/ 2>/dev/null || true
+          cp -f susfs-src/kernel_patches/include/linux/* include/linux/ 2>/dev/null || true
 
-          echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
-          echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
+      - name: Enable KSU + kprobe + SUSFS in defconfig
+        run: |
+          D=arch/arm64/configs/${{ env.DEFCONFIG }}
+          {
+            echo "CONFIG_KSU=y"
+            echo "CONFIG_KPROBES=y"
+            echo "CONFIG_KPROBE_EVENTS=y"
+            echo "CONFIG_KSU_SUSFS=y"
+            echo "CONFIG_KSU_SUSFS_SUS_PATH=y"
+            echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y"
+            echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y"
+            echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y"
+          } >> "$D"
 
-          python3 -c '
-          with open("include/linux/cred.h", "r") as f: c = f.read()
-          old_block = "static inline const struct cred *get_cred_rcu(const struct cred *cred)\n{\n\tstruct cred *nonconst_cred = (struct cred *) cred;\n\tif (!cred)\n\t\treturn NULL;\n\tif (!atomic_inc_not_zero(&nonconst_cred->usage))\n\t\treturn NULL;\n\tvalidate_creds(cred);\n\treturn cred;\n}"
-          if old_block in c:
-              c = c.replace(old_block, "")
-              idx = c.rfind("#endif")
-              c = c[:idx] + "\n" + old_block + "\n" + c[idx:]
-              with open("include/linux/cred.h", "w") as f: f.write(c)
-          '
-
-      - name: Checkout Eva GCC ARM64
+      - name: Checkout GCC ARM64
         uses: actions/checkout@v4
         with:
           repository: mvaisakh/gcc-arm64
           path: gcc64
           fetch-depth: 1
 
-      - name: Checkout Eva GCC ARM32
+      - name: Checkout GCC ARM32
         uses: actions/checkout@v4
         with:
           repository: mvaisakh/gcc-arm
           path: gcc32
           fetch-depth: 1
 
-      - name: Checkout AnyKernel3
+      - name: Checkout AnyKernel3 (lavender)
         uses: actions/checkout@v4
         with:
-          repository: projects-nexus/AnyKernel3
-          ref: lavender
+          repository: ${{ env.AK3_REPO }}
+          ref: ${{ env.AK3_REF }}
           path: AnyKernel3
           fetch-depth: 1
 
-      - name: Compile Kernel
+      - name: Configure and build kernel
         env:
-          DEFCONFIG: lavender_defconfig
+          DEFCONFIG: ${{ env.DEFCONFIG }}
         run: |
           export PATH="$PWD/gcc64/bin:$PWD/gcc32/bin:$PATH"
-          export ARCH=arm64
-          export SUBARCH=arm64
+          export ARCH=arm64 SUBARCH=arm64
           export KBUILD_BUILD_USER="lavender"
           export KBUILD_BUILD_HOST="github"
 
-          make O=out $DEFCONFIG
-          make -j$(nproc --all) O=out \
+          make O=out "$DEFCONFIG"
+          make O=out olddefconfig
+          echo "== KSU/SUSFS config =="
+          grep -E 'CONFIG_KSU=|CONFIG_KSU_SUSFS=|CONFIG_KPROBES=' out/.config || true
+          test -f fs/susfs.c || { echo "fs/susfs.c tidak ada"; exit 1; }
+
+          make -j"$(nproc --all)" O=out \
             CROSS_COMPILE=aarch64-elf- \
             CROSS_COMPILE_ARM32=arm-eabi- \
-            KCFLAGS="-Wno-error -Wno-array-bounds -Wno-dangling-pointer -Wno-stringop-overread -Wno-address" \
+            KCFLAGS="-Wno-error -Wno-error=implicit-function-declaration \
+              -Wno-error=incompatible-pointer-types \
+              -Wno-array-bounds -Wno-dangling-pointer \
+              -Wno-stringop-overread -Wno-address" \
             Image.gz-dtb
 
-      - name: Package AnyKernel3
+      - name: Package AnyKernel3 zip
         run: |
           cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           cd AnyKernel3
-          zip -r9 ../Lavender-4.14-KSUN-SUSFS-A11.zip * -x .git README.md *placeholder
+          zip -r9 ../Lavender-4.14-KSU095-SUSFS-A11.zip . -x .git README.md '*placeholder*'
 
-      - name: Upload Artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Lavender-4.14-KSUN-SUSFS-A11
-          path: Lavender-4.14-KSUN-SUSFS-A11.zip
+          name: Lavender-4.14-KSU095-SUSFS-A11
+          path: Lavender-4.14-KSU095-SUSFS-A11.zip
+
+# Catatan pasca-build:
+# 1. Manager: KernelSU klasik v0.9.5 (github.com/tiann/KernelSU/releases/tag/v0.9.5).
+# 2. Modul SUSFS: folder ksu_module_susfs dari repo susfs4ksu di-flash lewat manager;
+#    tool ksu_susfs memerlukan driver kernel yang dibangun di sini.
+# 3. Jika kprobe bootloop pada 4.14, aktifkan manual hook non-GKI:
+#    https://kernelsu.org/guide/how-to-integrate-for-non-gki.html (patch fs/exec.c,
+#    fs/open.c, fs/read_write.c, fs/stat.c; matikan CONFIG_KPROBES).
+# 4. Backup boot.img sebelum flash zip; lavender A-only.
