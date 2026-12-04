@@ -14,20 +14,26 @@ jobs:
       - name: Install Build Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git git-lfs libssl-dev libelf-dev python3 zip wget zstd gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip wget zstd
 
       - name: Checkout Kernel Source
         uses: actions/checkout@v4
         with:
           depth: 1
 
-      - name: Checkout Proton Clang
+      - name: Checkout Eva GCC ARM64
         uses: actions/checkout@v4
         with:
-          repository: kdrag0n/proton-clang
-          path: clang
+          repository: mvaisakh/gcc-arm64
+          path: gcc64
           depth: 1
-          lfs: true
+
+      - name: Checkout Eva GCC ARM32
+        uses: actions/checkout@v4
+        with:
+          repository: mvaisakh/gcc-arm
+          path: gcc32
+          depth: 1
 
       - name: Checkout AnyKernel3
         uses: actions/checkout@v4
@@ -41,7 +47,7 @@ jobs:
         env:
           DEFCONFIG: lavender_defconfig
         run: |
-          export PATH="$PWD/clang/bin:$PATH"
+          export PATH="$PWD/gcc64/bin:$PWD/gcc32/bin:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
           export KBUILD_BUILD_USER="lavender"
@@ -49,16 +55,8 @@ jobs:
 
           make O=out $DEFCONFIG
           make -j$(nproc --all) O=out \
-            CC=clang \
-            AR=llvm-ar \
-            NM=llvm-nm \
-            OBJCOPY=llvm-objcopy \
-            OBJDUMP=llvm-objdump \
-            STRIP=llvm-strip \
-            LD=ld.lld \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            CROSS_COMPILE=aarch64-elf- \
+            CROSS_COMPILE_ARM32=arm-eabi- \
             Image.gz-dtb
 
       - name: Package AnyKernel3
