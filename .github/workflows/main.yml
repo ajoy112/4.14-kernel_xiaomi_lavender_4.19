@@ -21,10 +21,36 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Fix gcc-wrapper.py for Python 3
+      - name: Fix gcc-wrapper.py & cred.h
         run: |
-          sed -i 's/print >> sys.stderr, line,/print(line, file=sys.stderr)/g' scripts/gcc-wrapper.py
-          sed -i 's/stderr=subprocess.PIPE)/stderr=subprocess.PIPE, universal_newlines=True)/g' scripts/gcc-wrapper.py
+          python3 -c '
+          with open("scripts/gcc-wrapper.py", "r") as f:
+              s = f.read()
+          s = s.replace("print >> sys.stderr, line,", "print(line, file=sys.stderr)")
+          s = s.replace("print >> sys.stderr, \"error, forbidden warning:\", m.group(2)", "print(\"error, forbidden warning:\", m.group(2), file=sys.stderr)")
+          s = s.replace("stderr=subprocess.PIPE)", "stderr=subprocess.PIPE, universal_newlines=True)")
+          with open("scripts/gcc-wrapper.py", "w") as f:
+              f.write(s)
+
+          with open("include/linux/cred.h", "r") as f:
+              c = f.read()
+          old_block = """static inline const struct cred *get_cred_rcu(const struct cred *cred)
+          {
+          \tstruct cred *nonconst_cred = (struct cred *) cred;
+          \tif (!cred)
+          \t\treturn NULL;
+          \tif (!atomic_inc_not_zero(&nonconst_cred->usage))
+          \t\treturn NULL;
+          \tvalidate_creds(cred);
+          \treturn cred;
+          }"""
+          if old_block in c:
+              c = c.replace(old_block, "")
+              idx = c.rfind("#endif")
+              c = c[:idx] + "\n" + old_block + "\n" + c[idx:]
+              with open("include/linux/cred.h", "w") as f:
+                  f.write(c)
+          '
 
       - name: Checkout Eva GCC ARM64
         uses: actions/checkout@v4
