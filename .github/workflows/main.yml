@@ -53,6 +53,7 @@ jobs:
 
           sed -i 's/int \*fd, const char __user \*\*filename_user/const char __user **filename_user/g' fs/exec.c
           sed -i 's/ksu_handle_execve_sucompat((int \*)AT_FDCWD, &filename/ksu_handle_execve_sucompat(\&filename/g' fs/exec.c
+          sed -i 's/\.bss\.rtic/.bss/g' security/selinux/hooks.c arch/arm64/kernel/vmlinux.lds.S
 
           python3 -c '
           with open("KernelSU-Next/kernel/supercalls.c", "r") as f:
