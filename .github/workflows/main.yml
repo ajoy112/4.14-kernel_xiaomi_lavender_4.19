@@ -6,15 +6,15 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    container:
-      image: ubuntu:20.04
     steps:
-      - name: Install Build Tools
-        env:
-          DEBIAN_FRONTEND: noninteractive
+      - name: Free Disk Space
         run: |
-          apt-get update
-          apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip wget zstd ca-certificates
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+
+      - name: Install Build Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git git-lfs libssl-dev libelf-dev python3 zip wget zstd
 
       - name: Checkout Kernel Source
         uses: actions/checkout@v4
@@ -27,6 +27,7 @@ jobs:
           repository: kdrag0n/proton-clang
           path: clang
           depth: 1
+          lfs: true
 
       - name: Checkout AnyKernel3
         uses: actions/checkout@v4
@@ -41,12 +42,13 @@ jobs:
           DEFCONFIG: lavender_defconfig
         run: |
           export PATH="$PWD/clang/bin:$PATH"
+          clang --version
           export ARCH=arm64
           export SUBARCH=arm64
           export KBUILD_BUILD_USER="lavender"
           export KBUILD_BUILD_HOST="github"
 
-          make O=out CC=clang $DEFCONFIG
+          make O=out $DEFCONFIG
           make -j$(nproc --all) O=out \
             CC=clang \
             AR=llvm-ar \
