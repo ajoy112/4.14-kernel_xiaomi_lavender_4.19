@@ -160,6 +160,7 @@ jobs:
           export KBUILD_BUILD_HOST="github"
 
           make O=out lavender_defconfig
+          ./scripts/config --file out/.config -d COMPAT_VDSO
           make -j$(nproc --all) O=out \
             CC="clang --target=aarch64-linux-gnu --prefix=$PWD/clang/bin/aarch64-linux-gnu-" \
             AR=llvm-ar \
