@@ -45,6 +45,9 @@ jobs:
 
           sed -i '1i #include <linux/string.h>\nstatic inline ssize_t strscpy_pad(char *dest, const char *src, size_t count) { memset(dest, 0, count); return strscpy(dest, src, count); }' KernelSU-Next/kernel/policy/allowlist.c
 
+          echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
+          echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
+
           python3 -c '
           with open("include/linux/cred.h", "r") as f: c = f.read()
           old_block = "static inline const struct cred *get_cred_rcu(const struct cred *cred)\n{\n\tstruct cred *nonconst_cred = (struct cred *) cred;\n\tif (!cred)\n\t\treturn NULL;\n\tif (!atomic_inc_not_zero(&nonconst_cred->usage))\n\t\treturn NULL;\n\tvalidate_creds(cred);\n\treturn cred;\n}"
