@@ -44,8 +44,17 @@ jobs:
           ln -sfn ../KernelSU-Next/kernel drivers/kernelsu
           [ -f KernelSU-Next/kernel/Kbuild ] && sed -i 's/-Werror//g' KernelSU-Next/kernel/Kbuild || sed -i 's/-Werror//g' KernelSU-Next/kernel/Makefile
 
+          git show HEAD:include/linux/susfs_def.h | grep -E "ND_STATE_|LOOKUP_" > /tmp/old_susfs_defs.h || true
           cp -f susfs-match/kernel_patches/fs/* fs/
           cp -f susfs-match/kernel_patches/include/linux/* include/linux/
+          sed -i '/#endif/i \ ' include/linux/susfs_def.h
+          python3 -c '
+          with open("/tmp/old_susfs_defs.h") as f: defs = f.read()
+          with open("include/linux/susfs_def.h") as f: c = f.read()
+          idx = c.rfind("#endif")
+          c = c[:idx] + "\n" + defs + "\n" + c[idx:]
+          with open("include/linux/susfs_def.h", "w") as f: f.write(c)
+          '
 
           sed -i 's/print >> sys.stderr, line,/print(line, file=sys.stderr)/g' scripts/gcc-wrapper.py
           sed -i 's/print >> sys.stderr, "error, forbidden warning:", m.group(2)/print("warning:", m.group(2), file=sys.stderr)/g' scripts/gcc-wrapper.py
