@@ -49,15 +49,15 @@ jobs:
           make O=out $DEFCONFIG
           make -j$(nproc --all) O=out \
             CC=clang \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            LD=ld.lld \
             AR=llvm-ar \
             NM=llvm-nm \
             OBJCOPY=llvm-objcopy \
             OBJDUMP=llvm-objdump \
             STRIP=llvm-strip \
+            LD=ld.lld \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE="$PWD/clang/bin/aarch64-linux-gnu-" \
+            CROSS_COMPILE_ARM32="$PWD/clang/bin/arm-linux-gnueabi-" \
             Image.gz-dtb
 
       - name: Package AnyKernel3
