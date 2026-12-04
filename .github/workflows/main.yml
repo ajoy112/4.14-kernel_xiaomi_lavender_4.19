@@ -128,8 +128,10 @@ jobs:
           sed -i 's/aarch64linux/aarch64elf/g' arch/arm64/Makefile
           sed -i 's/__compiletime_error/__compiletime_warning/g' include/linux/thread_info.h
           echo "void __bad_copy_to(void) {} void __bad_copy_from(void) {}" >> init/main.c
+          sed -i 's/base_relative = 1;/base_relative = 0;/g' scripts/kallsyms.c
 
           cat << 'EOF' >> arch/arm64/configs/nusantara_defconfig
+          CONFIG_DEBUG_VM=y
           CONFIG_KSU=y
           CONFIG_KSU_MANUAL_HOOK=y
           CONFIG_KPROBES=n
