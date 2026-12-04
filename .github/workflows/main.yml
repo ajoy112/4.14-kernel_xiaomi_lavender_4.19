@@ -16,14 +16,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip wget zstd
 
-      - name: Checkout Source
+      - name: Checkout Kernel Source
         uses: actions/checkout@v4
         with:
           depth: 1
 
-      - name: Download Proton Clang
-        run: |
-          git clone --depth=1 https://github.com clang
+      - name: Checkout Proton Clang
+        uses: actions/checkout@v4
+        with:
+          repository: kdrag0n/proton-clang
+          path: clang
+          depth: 1
+
+      - name: Checkout AnyKernel3
+        uses: actions/checkout@v4
+        with:
+          repository: projects-nexus/AnyKernel3
+          ref: lavender
+          path: AnyKernel3
+          depth: 1
 
       - name: Compile Kernel
         env:
@@ -51,7 +62,6 @@ jobs:
 
       - name: Package AnyKernel3
         run: |
-          git clone -b lavender --depth=1 https://github.com AnyKernel3
           cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           cd AnyKernel3
           zip -r9 ../Lavender-4.14-KSUN-SUSFS-A11.zip * -x .git README.md *placeholder
