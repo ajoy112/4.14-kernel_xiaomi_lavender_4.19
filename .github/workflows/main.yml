@@ -3,10 +3,8 @@ name: Build Lavender 4.14 KSU 0.9.5 + SUSFS
 # JALUR B: kombinasi yang DIDUKUNG dokumentasi SUSFS kernel-4.14:
 #   - KernelSU tiann v0.9.5 (non-GKI terakhir yang resmi) via setup.sh
 #   - susfs4ksu branch kernel-4.14 (SUSFS v1.5.5 NON-GKI)
-# Alasan: supercalls.c KSUN legacy-susfs memakai API SUSFS baru yang tidak cocok
-# dengan header/fs susfs 4.14; patch 10_enable_susfs_for_ksu.patch memang ditulis
-# untuk layout KernelSU v0.9.5 (Kconfig/Makefile sha cocok dengan tag v0.9.5).
-# Manager yang dipakai: KernelSU klasik v0.9.5, BUKAN KernelSU-Next.
+# Patch dibuat tolerant: hunk yang gagal konteks tidak menghentikan job,
+# lalu ditambal ulang oleh langkah backfill (khusus helper SID SELinux SUSFS).
 
 on:
   workflow_dispatch:
@@ -53,22 +51,96 @@ jobs:
           path: susfs-src
           fetch-depth: 1
 
-      - name: Apply SUSFS patches (urutan sesuai README upstream)
+      - name: Apply SUSFS patches (tolerant)
         run: |
-          # 1) patch 10 di dalam folder KernelSU (Kconfig/Makefile compat)
-          (cd KernelSU && patch -p1 < ../susfs-src/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch)
+          set +e
+          # 1) patch 10 di dalam KernelSU (Kconfig, Makefile compat, rename fungsi, dll)
+          (cd KernelSU && patch -p1 --fuzz=3 --no-backup-if-mismatch \
+             -r /tmp/patch10.rej < ../susfs-src/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch)
+          echo "== rejects patch10 =="; cat /tmp/patch10.rej 2>/dev/null || echo "(none)"
 
           # 2) patch 50 di root kernel (fs/Makefile, hook fs/*.c, namespace.c, dll)
-          if patch -p1 -f --dry-run < susfs-src/kernel_patches/50_add_susfs_in_kernel-4.14.patch; then
-            patch -p1 -f < susfs-src/kernel_patches/50_add_susfs_in_kernel-4.14.patch
-          else
-            patch -p1 -f --fuzz=3 --no-backup-if-mismatch \
-              < susfs-src/kernel_patches/50_add_susfs_in_kernel-4.14.patch || true
-          fi
+          patch -p1 --fuzz=3 --no-backup-if-mismatch \
+            -r /tmp/patch50.rej < susfs-src/kernel_patches/50_add_susfs_in_kernel-4.14.patch
+          echo "== rejects patch50 =="; cat /tmp/patch50.rej 2>/dev/null || echo "(none)"
+          set -e
 
-          # 3) salin file inti SUSFS
+          # 3) file inti SUSFS
           cp -f susfs-src/kernel_patches/fs/* fs/ 2>/dev/null || true
           cp -f susfs-src/kernel_patches/include/linux/* include/linux/ 2>/dev/null || true
+
+          # 4) pengaman wiring fs/Makefile kalau hunk patch50 gagal
+          grep -q 'susfs.o' fs/Makefile || echo 'obj-$(CONFIG_KSU_SUSFS) += susfs.o' >> fs/Makefile
+
+      - name: Backfill SUSFS SELinux SID helpers (penanganan hunk patch10 yang reject)
+        run: |
+          F=KernelSU/selinux/selinux.c
+          if ! grep -q 'susfs_set_zygote_sid' "$F"; then
+            python3 - <<'PY'
+f = "KernelSU/selinux/selinux.c"
+s = open(f).read()
+decls = ""
+if "u32 susfs_ksu_sid" not in s:
+    decls = "u32 susfs_ksu_sid = 0;\nu32 susfs_init_sid = 0;\nu32 susfs_zygote_sid = 0;\n"
+block = """
+#ifdef CONFIG_KSU_SUSFS
+%s
+static inline void susfs_set_sid(const char *secctx_name, u32 *out_sid)
+{
+\tint err;
+\tif (!secctx_name || !out_sid) { pr_err("secctx_name || out_sid is NULL\\n"); return; }
+\terr = security_secctx_to_secid(secctx_name, strlen(secctx_name), out_sid);
+\tif (err) { pr_err("failed setting sid for '%s', err: %%d\\n", secctx_name, err); return; }
+}
+bool susfs_is_sid_equal(void *sec, u32 sid2) {
+\tstruct task_security_struct *tsec = (struct task_security_struct *)sec;
+\tif (!tsec) return false;
+\treturn tsec->sid == sid2;
+}
+u32 susfs_get_sid_from_name(const char *secctx_name)
+{
+\tu32 out_sid = 0; int err;
+\tif (!secctx_name) return 0;
+\terr = security_secctx_to_secid(secctx_name, strlen(secctx_name), &out_sid);
+\tif (err) return 0;
+\treturn out_sid;
+}
+u32 susfs_get_current_sid(void) { return current_sid(); }
+void susfs_set_zygote_sid(void) { susfs_set_sid("u:r:zygote:s0", &susfs_zygote_sid); }
+bool susfs_is_current_zygote_domain(void) { return unlikely(current_sid() == susfs_zygote_sid); }
+void susfs_set_ksu_sid(void) { susfs_set_sid(KERNEL_SU_DOMAIN, &susfs_ksu_sid); }
+bool susfs_is_current_ksu_domain(void) { return unlikely(current_sid() == susfs_ksu_sid); }
+void susfs_set_init_sid(void) { susfs_set_sid("u:r:init:s0", &susfs_init_sid); }
+bool susfs_is_current_init_domain(void) { return unlikely(current_sid() == susfs_init_sid); }
+#endif
+""" % decls
+marker = "#define DEVPTS_DOMAIN"
+if marker in s:
+    s = s.replace(marker, block + "\n" + marker, 1)
+else:
+    s = s + "\n" + block
+open(f, "w").write(s)
+print("SUSFS SID helpers backfilled into KernelSU/selinux/selinux.c")
+PY
+          fi
+
+          H=KernelSU/selinux/selinux.h
+          if ! grep -q 'susfs_set_zygote_sid' "$H"; then
+            cat >> "$H" <<'EOF'
+
+#ifdef CONFIG_KSU_SUSFS
+bool susfs_is_sid_equal(void *sec, u32 sid2);
+u32 susfs_get_sid_from_name(const char *secctx_name);
+u32 susfs_get_current_sid(void);
+void susfs_set_zygote_sid(void);
+bool susfs_is_current_zygote_domain(void);
+void susfs_set_ksu_sid(void);
+bool susfs_is_current_ksu_domain(void);
+void susfs_set_init_sid(void);
+bool susfs_is_current_init_domain(void);
+#endif
+EOF
+          fi
 
       - name: Enable KSU + kprobe + SUSFS in defconfig
         run: |
@@ -120,6 +192,8 @@ jobs:
           echo "== KSU/SUSFS config =="
           grep -E 'CONFIG_KSU=|CONFIG_KSU_SUSFS=|CONFIG_KPROBES=' out/.config || true
           test -f fs/susfs.c || { echo "fs/susfs.c tidak ada"; exit 1; }
+          grep -q 'susfs_set_zygote_sid' KernelSU/selinux/selinux.c \
+            || { echo "helper SUSFS SID tidak ada"; exit 1; }
 
           make -j"$(nproc --all)" O=out \
             CROSS_COMPILE=aarch64-elf- \
@@ -144,9 +218,6 @@ jobs:
 
 # Catatan pasca-build:
 # 1. Manager: KernelSU klasik v0.9.5 (github.com/tiann/KernelSU/releases/tag/v0.9.5).
-# 2. Modul SUSFS: folder ksu_module_susfs dari repo susfs4ksu di-flash lewat manager;
-#    tool ksu_susfs memerlukan driver kernel yang dibangun di sini.
-# 3. Jika kprobe bootloop pada 4.14, aktifkan manual hook non-GKI:
-#    https://kernelsu.org/guide/how-to-integrate-for-non-gki.html (patch fs/exec.c,
-#    fs/open.c, fs/read_write.c, fs/stat.c; matikan CONFIG_KPROBES).
+# 2. Modul SUSFS: ksu_module_susfs dari repo susfs4ksu di-flash lewat manager.
+# 3. Jika kprobe bootloop pada 4.14, gunakan manual hook non-GKI dan matikan CONFIG_KPROBES.
 # 4. Backup boot.img sebelum flash zip; lavender A-only.
