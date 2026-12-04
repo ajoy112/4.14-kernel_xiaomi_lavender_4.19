@@ -21,11 +21,11 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Checkout Fresh KernelSU-Next
+      - name: Checkout Fresh KernelSU-Next (v1.5.x compatible)
         uses: actions/checkout@v4
         with:
           repository: sidex15/KernelSU-Next
-          ref: legacy-susfs-v2
+          ref: legacy-susfs
           path: KernelSU-Next-Fresh
           fetch-depth: 1
 
@@ -41,11 +41,7 @@ jobs:
           sed -i 's/stderr=subprocess.PIPE)/stderr=subprocess.PIPE, universal_newlines=True)/g' scripts/gcc-wrapper.py
           sed -i 's/sys.exit(1)/pass/g' scripts/gcc-wrapper.py
 
-          sed -i '1i #include <linux/sched.h>\n#include <linux/susfs_def.h>\nstatic inline void susfs_set_current_proc_umounted(void) { current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC; }\nstatic inline bool susfs_is_current_proc_umounted(void) { return (current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) != 0; }' KernelSU-Next/kernel/hook/setuid_hook.c
-
           sed -i '1i #include <linux/string.h>\nstatic inline ssize_t strscpy_pad(char *dest, const char *src, size_t count) { memset(dest, 0, count); return strscpy(dest, src, count); }' KernelSU-Next/kernel/policy/allowlist.c
-
-          sed -i '1i static inline void susfs_start_sdcard_monitor_fn(void) {}' KernelSU-Next/kernel/supercall/dispatch.c
 
           echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
