@@ -21,12 +21,9 @@ jobs:
         with:
           depth: 1
 
-      - name: Download ZyC-Clang 18
+      - name: Download Proton Clang
         run: |
-          mkdir -p clang
-          wget -q https://github.com -O clang.tar.gz
-          tar -xzf clang.tar.gz -C clang
-          rm clang.tar.gz
+          git clone --depth=1 https://github.com clang
 
       - name: Compile Kernel
         env:
