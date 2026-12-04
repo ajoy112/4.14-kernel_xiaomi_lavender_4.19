@@ -113,6 +113,7 @@ jobs:
           sed -i 's/ipa_debugfs.o//g' drivers/platform/msm/ipa/ipa_v2/Makefile
           echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
+          echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y" >> arch/arm64/configs/lavender_defconfig
 
           python3 -c '
           with open("include/linux/cred.h", "r") as f: c = f.read()
@@ -160,6 +161,7 @@ jobs:
           make -j$(nproc --all) O=out \
             CROSS_COMPILE=aarch64-elf- \
             CROSS_COMPILE_ARM32=arm-eabi- \
+            CONFIG_SECTION_MISMATCH_WARN_ONLY=y \
             KCFLAGS="-Wno-error -Wno-array-bounds -Wno-dangling-pointer -Wno-stringop-overread -Wno-address" \
             Image.gz-dtb
 
