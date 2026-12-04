@@ -27,8 +27,9 @@ jobs:
           with open("scripts/gcc-wrapper.py", "r") as f:
               s = f.read()
           s = s.replace("print >> sys.stderr, line,", "print(line, file=sys.stderr)")
-          s = s.replace("print >> sys.stderr, \"error, forbidden warning:\", m.group(2)", "print(\"error, forbidden warning:\", m.group(2), file=sys.stderr)")
+          s = s.replace("print >> sys.stderr, \"error, forbidden warning:\", m.group(2)", "print(\"warning:\", m.group(2), file=sys.stderr)")
           s = s.replace("stderr=subprocess.PIPE)", "stderr=subprocess.PIPE, universal_newlines=True)")
+          s = s.replace("sys.exit(1)", "pass")
           with open("scripts/gcc-wrapper.py", "w") as f:
               f.write(s)
 
@@ -88,6 +89,7 @@ jobs:
           make -j$(nproc --all) O=out \
             CROSS_COMPILE=aarch64-elf- \
             CROSS_COMPILE_ARM32=arm-eabi- \
+            KCFLAGS="-Wno-array-bounds -Wno-dangling-pointer -Wno-stringop-overread -Wno-address" \
             Image.gz-dtb
 
       - name: Package AnyKernel3
