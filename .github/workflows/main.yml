@@ -21,8 +21,20 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Fix gcc-wrapper.py & cred.h
+      - name: Checkout Fresh KernelSU-Next
+        uses: actions/checkout@v4
+        with:
+          repository: sidex15/KernelSU-Next
+          ref: legacy-susfs-v2
+          path: KernelSU-Next-Fresh
+          fetch-depth: 1
+
+      - name: Sync KernelSU-Next & Fix Scripts
         run: |
+          rm -rf KernelSU-Next
+          mv KernelSU-Next-Fresh KernelSU-Next
+          ln -sfn ../KernelSU-Next/kernel drivers/kernelsu
+
           python3 -c '
           with open("scripts/gcc-wrapper.py", "r") as f:
               s = f.read()
