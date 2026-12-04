@@ -14,7 +14,7 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           apt-get update
-          apt-get install -y bc bison build-essential ccache curl flex git git-lfs libssl-dev libelf-dev python2 python3 zip wget zstd ca-certificates binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
+          apt-get install -y bc bison build-essential ccache curl flex git git-lfs libssl-dev libelf-dev python2 python3 zip wget zstd ca-certificates
           ln -sf /usr/bin/python2 /usr/bin/python
 
       - name: Checkout Kernel Source (4.14-staging)
@@ -161,14 +161,13 @@ jobs:
 
           make O=out lavender_defconfig
           make -j$(nproc --all) O=out \
-            CC=clang \
+            CC="clang --target=aarch64-linux-gnu --prefix=$PWD/clang/bin/aarch64-linux-gnu-" \
             AR=llvm-ar \
             NM=llvm-nm \
             OBJCOPY=llvm-objcopy \
             OBJDUMP=llvm-objdump \
             STRIP=llvm-strip \
             LD=ld.lld \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             CONFIG_SECTION_MISMATCH_WARN_ONLY=y \
@@ -185,4 +184,3 @@ jobs:
         with:
           name: Lavender-4.14-Proton-KSUN-SUSFS
           path: Lavender-4.14-Proton-KSUN-SUSFS.zip
-
