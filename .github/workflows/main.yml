@@ -38,8 +38,19 @@ jobs:
 
           find KernelSU-Next/kernel -name "*.c" -exec sed -i '1i #include <linux/sched.h>\n#include <linux/susfs_def.h>\nstatic inline void susfs_set_current_proc_umounted(void) { current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC; }\nstatic inline bool susfs_is_current_proc_umounted(void) { return (current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) != 0; }' {} +
 
-          echo "void susfs_reorder_mnt_id(void) {}" >> fs/susfs.c
-          echo "void susfs_run_sus_path_loop(uid_t uid) {}" >> fs/susfs.c
+          cat << 'EOF' >> fs/susfs.c
+          void susfs_reorder_mnt_id(void) {}
+          void susfs_run_sus_path_loop(uid_t uid) {}
+          void susfs_try_umount_all(uid_t uid) {}
+          void ksu_try_umount(const char *mnt, bool check_mnt, int flags, uid_t uid) {}
+          EOF
+
+          cat << 'EOF' >> KernelSU-Next/kernel/sucompat.c
+          int ksu_handle_execve_sucompat(int *fd, const char __user **filename_user, void *__never_use_argv, void *__never_use_envp, int *__never_use_flags)
+          {
+              return ksu_handle_execveat_sucompat(fd, filename_user, __never_use_argv, __never_use_envp, __never_use_flags);
+          }
+          EOF
 
           python3 -c '
           with open("KernelSU-Next/kernel/supercalls.c", "r") as f:
