@@ -45,6 +45,8 @@ jobs:
 
           sed -i '1i #include <linux/string.h>\nstatic inline ssize_t strscpy_pad(char *dest, const char *src, size_t count) { memset(dest, 0, count); return strscpy(dest, src, count); }' KernelSU-Next/kernel/policy/allowlist.c
 
+          sed -i '1i static inline void susfs_start_sdcard_monitor_fn(void) {}' KernelSU-Next/kernel/supercall/dispatch.c
+
           echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
 
