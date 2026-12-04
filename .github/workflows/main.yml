@@ -29,7 +29,7 @@ jobs:
           path: KernelSU-Next-Fresh
           fetch-depth: 1
 
-      - name: Sync KernelSU-Next, Nusantara Config & Align API
+      - name: Sync KernelSU-Next & Align SUSFS API
         run: |
           rm -rf KernelSU-Next
           mv KernelSU-Next-Fresh KernelSU-Next
@@ -130,32 +130,9 @@ jobs:
           echo "void __bad_copy_to(void) {} void __bad_copy_from(void) {}" >> init/main.c
           sed -i 's/base_relative = 1;/base_relative = 0;/g' scripts/kallsyms.c
 
-          cat << 'EOF' >> arch/arm64/configs/nusantara_defconfig
-          CONFIG_DEBUG_VM=y
-          CONFIG_KSU=y
-          CONFIG_KSU_MANUAL_HOOK=y
-          CONFIG_KPROBES=n
-          CONFIG_KSU_KPROBE_HOOKS=n
-          CONFIG_KSU_SUSFS=y
-          CONFIG_KSU_SUSFS_SUS_PATH=y
-          CONFIG_KSU_SUSFS_SUS_MOUNT=y
-          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y
-          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y
-          CONFIG_KSU_SUSFS_SUS_KSTAT=y
-          CONFIG_KSU_SUSFS_SUS_OVERLAYFS=y
-          CONFIG_KSU_SUSFS_TRY_UMOUNT=y
-          CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y
-          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
-          CONFIG_KSU_SUSFS_ENABLE_LOG=y
-          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
-          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
-          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
-          CONFIG_KSU_SUSFS_SUS_MAP=y
-          CONFIG_KSU_SUSFS_SUS_MEMFD=y
-          CONFIG_SECCOMP=y
-          CONFIG_SECCOMP_FILTER=y
-          CONFIG_SECTION_MISMATCH_WARN_ONLY=y
-          EOF
+          echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
+          echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
+          echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y" >> arch/arm64/configs/lavender_defconfig
 
           python3 -c '
           with open("include/linux/cred.h", "r") as f: c = f.read()
@@ -191,7 +168,7 @@ jobs:
 
       - name: Compile Kernel
         env:
-          DEFCONFIG: nusantara_defconfig
+          DEFCONFIG: lavender_defconfig
         run: |
           export PATH="$PWD/gcc64/bin:$PWD/gcc32/bin:$PATH"
           export ARCH=arm64
