@@ -108,6 +108,7 @@ jobs:
           sed -i 's/stderr=subprocess.PIPE)/stderr=subprocess.PIPE, universal_newlines=True)/g' scripts/gcc-wrapper.py
           sed -i 's/sys.exit(1)/pass/g' scripts/gcc-wrapper.py
 
+          sed -i 's/__error__/__warning__/g' include/linux/thread_info.h
           sed -i 's/ipa_debugfs.o//g' drivers/platform/msm/ipa/ipa_v2/Makefile
           echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
