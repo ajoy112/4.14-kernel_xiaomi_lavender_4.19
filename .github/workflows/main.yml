@@ -128,7 +128,7 @@ jobs:
           sed -i 's/aarch64linux/aarch64elf/g' arch/arm64/Makefile
           sed -i 's/__compiletime_error/__compiletime_warning/g' include/linux/thread_info.h
           echo "void __bad_copy_to(void) {} void __bad_copy_from(void) {}" >> init/main.c
-          sed -i '/config KALLSYMS_BASE_RELATIVE/,+2 s/default y/default n/' init/Kconfig
+          sed -i 's/base_relative = 1;/base_relative = 0;/g' scripts/kallsyms.c
           echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y" >> arch/arm64/configs/lavender_defconfig
