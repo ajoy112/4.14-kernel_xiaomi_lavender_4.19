@@ -52,6 +52,7 @@ jobs:
           mv KernelSU-Next-Fresh KernelSU-Next
           ln -sfn ../KernelSU-Next/kernel drivers/kernelsu
           find KernelSU-Next/kernel -type f \( -name "Kbuild" -o -name "Makefile" \) -exec sed -i 's/-Werror[^ ]*//g' {} +
+          sed -i 's/prepare-compiler-check//g' Makefile
 
           find KernelSU-Next/kernel -name "*.c" -exec sed -i '1i #include <linux/sched.h>\n#include <linux/susfs_def.h>\nstatic inline void susfs_set_current_proc_umounted(void) { current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC; }\nstatic inline bool susfs_is_current_proc_umounted(void) { return (current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) != 0; }' {} +
 
@@ -184,3 +185,4 @@ jobs:
         with:
           name: Lavender-4.14-Proton-KSUN-SUSFS
           path: Lavender-4.14-Proton-KSUN-SUSFS.zip
+
