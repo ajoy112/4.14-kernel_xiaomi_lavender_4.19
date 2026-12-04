@@ -43,6 +43,8 @@ jobs:
 
           sed -i '1i #include <linux/sched.h>\n#include <linux/susfs_def.h>\nstatic inline void susfs_set_current_proc_umounted(void) { current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC; }\nstatic inline bool susfs_is_current_proc_umounted(void) { return (current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) != 0; }' KernelSU-Next/kernel/hook/setuid_hook.c
 
+          sed -i '1i #include <linux/string.h>\nstatic inline ssize_t strscpy_pad(char *dest, const char *src, size_t count) { memset(dest, 0, count); return strscpy(dest, src, count); }' KernelSU-Next/kernel/policy/allowlist.c
+
           python3 -c '
           with open("include/linux/cred.h", "r") as f: c = f.read()
           old_block = "static inline const struct cred *get_cred_rcu(const struct cred *cred)\n{\n\tstruct cred *nonconst_cred = (struct cred *) cred;\n\tif (!cred)\n\t\treturn NULL;\n\tif (!atomic_inc_not_zero(&nonconst_cred->usage))\n\t\treturn NULL;\n\tvalidate_creds(cred);\n\treturn cred;\n}"
