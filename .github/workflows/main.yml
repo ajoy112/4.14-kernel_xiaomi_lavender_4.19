@@ -29,33 +29,82 @@ jobs:
           path: KernelSU-Next-Fresh
           fetch-depth: 1
 
-      - name: Checkout SUSFS 4.14 Core Files
-        uses: actions/checkout@v4
-        with:
-          repository: deepongi-labs/susfs4ksu
-          ref: kernel-4.14
-          path: susfs-match
-          fetch-depth: 1
-
-      - name: Sync KernelSU-Next, SUSFS 4.14 & Fix Scripts
+      - name: Sync KernelSU-Next & Align SUSFS API
         run: |
           rm -rf KernelSU-Next
           mv KernelSU-Next-Fresh KernelSU-Next
           ln -sfn ../KernelSU-Next/kernel drivers/kernelsu
           find KernelSU-Next/kernel -type f \( -name "Kbuild" -o -name "Makefile" \) -exec sed -i 's/-Werror[^ ]*//g' {} +
 
-          git show HEAD:include/linux/susfs_def.h | grep -E "ND_STATE_|LOOKUP_" > /tmp/old_susfs_defs.h || true
-          cp -f susfs-match/kernel_patches/fs/* fs/
-          cp -f susfs-match/kernel_patches/include/linux/* include/linux/
-          python3 -c '
-          with open("/tmp/old_susfs_defs.h") as f: defs = f.read()
-          with open("include/linux/susfs_def.h") as f: c = f.read()
-          idx = c.rfind("#endif")
-          c = c[:idx] + "\n" + defs + "\n" + c[idx:]
-          with open("include/linux/susfs_def.h", "w") as f: f.write(c)
-          '
-
           find KernelSU-Next/kernel -name "*.c" -exec sed -i '1i #include <linux/sched.h>\n#include <linux/susfs_def.h>\nstatic inline void susfs_set_current_proc_umounted(void) { current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC; }\nstatic inline bool susfs_is_current_proc_umounted(void) { return (current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) != 0; }' {} +
+
+          python3 -c '
+          with open("KernelSU-Next/kernel/supercalls.c", "r") as f:
+              sc = f.read()
+
+          # Ganti seluruh blok if (magic2 == SUSFS_MAGIC ...) agar 100% cocok dengan include/linux/susfs.h (v1.5.8)
+          start = sc.find("if (magic2 == SUSFS_MAGIC")
+          if start != -1:
+              # Cari akhir blok if tersebut dengan menghitung kurung kurawal
+              brace_start = sc.find("{", start)
+              depth = 1
+              i = brace_start + 1
+              while i < len(sc) and depth > 0:
+                  if sc[i] == "{": depth += 1
+                  elif sc[i] == "}": depth -= 1
+                  i += 1
+              aligned_block = """if (magic2 == 0xFAFA1122 && current_uid().val == 0) {
+                  if (cmd == CMD_SUSFS_ADD_SUS_PATH) {
+                      susfs_add_sus_path((struct st_susfs_sus_path __user *)*arg);
+                      return 0;
+                  }
+                  if (cmd == CMD_SUSFS_SET_ANDROID_DATA_ROOT_PATH) {
+                      susfs_set_i_state_on_external_dir((char __user *)*arg, CMD_SUSFS_SET_ANDROID_DATA_ROOT_PATH);
+                      return 0;
+                  }
+                  if (cmd == CMD_SUSFS_SET_SDCARD_ROOT_PATH) {
+                      susfs_set_i_state_on_external_dir((char __user *)*arg, CMD_SUSFS_SET_SDCARD_ROOT_PATH);
+                      return 0;
+                  }
+                  if (cmd == CMD_SUSFS_ADD_SUS_MOUNT) {
+                      susfs_add_sus_mount((struct st_susfs_sus_mount __user *)*arg);
+                      return 0;
+                  }
+                  if (cmd == CMD_SUSFS_ADD_SUS_KSTAT) {
+                      susfs_add_sus_kstat((struct st_susfs_sus_kstat __user *)*arg);
+                      return 0;
+                  }
+                  if (cmd == CMD_SUSFS_UPDATE_SUS_KSTAT) {
+                      susfs_update_sus_kstat((struct st_susfs_sus_kstat __user *)*arg);
+                      return 0;
+                  }
+                  if (cmd == CMD_SUSFS_ADD_SUS_KSTAT_STATICALLY) {
+                      susfs_add_sus_kstat((struct st_susfs_sus_kstat __user *)*arg);
+                      return 0;
+                  }
+                  if (cmd == CMD_SUSFS_ADD_TRY_UMOUNT) {
+                      susfs_add_try_umount((struct st_susfs_try_umount __user *)*arg);
+                      return 0;
+                  }
+                  if (cmd == CMD_SUSFS_SET_UNAME) {
+                      susfs_set_uname((struct st_susfs_uname __user *)*arg);
+                      return 0;
+                  }
+                  if (cmd == CMD_SUSFS_SET_CMDLINE_OR_BOOTCONFIG) {
+                      susfs_set_cmdline_or_bootconfig((char __user *)*arg);
+                      return 0;
+                  }
+                  if (cmd == CMD_SUSFS_ADD_OPEN_REDIRECT) {
+                      susfs_add_open_redirect((struct st_susfs_open_redirect __user *)*arg);
+                      return 0;
+                  }
+                  return 0;
+              }"""
+              sc = sc[:start] + aligned_block + sc[i:]
+              with open("KernelSU-Next/kernel/supercalls.c", "w") as f:
+                  f.write(sc)
+              print("SUKSES menyelaraskan supercalls.c!")
+          '
 
           sed -i 's/print >> sys.stderr, line,/print(line, file=sys.stderr)/g' scripts/gcc-wrapper.py
           sed -i 's/print >> sys.stderr, "error, forbidden warning:", m.group(2)/print("warning:", m.group(2), file=sys.stderr)/g' scripts/gcc-wrapper.py
