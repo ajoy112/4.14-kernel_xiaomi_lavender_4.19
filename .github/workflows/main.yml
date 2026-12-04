@@ -29,7 +29,7 @@ jobs:
           path: KernelSU-Next-Fresh
           fetch-depth: 1
 
-      - name: Sync KernelSU-Next & Align SUSFS API
+      - name: Sync KernelSU-Next, Nusantara Config & Align API
         run: |
           rm -rf KernelSU-Next
           mv KernelSU-Next-Fresh KernelSU-Next
@@ -128,10 +128,32 @@ jobs:
           sed -i 's/aarch64linux/aarch64elf/g' arch/arm64/Makefile
           sed -i 's/__compiletime_error/__compiletime_warning/g' include/linux/thread_info.h
           echo "void __bad_copy_to(void) {} void __bad_copy_from(void) {}" >> init/main.c
-          sed -i 's/base_relative = 1;/base_relative = 0;/g' scripts/kallsyms.c
-          echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
-          echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
-          echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y" >> arch/arm64/configs/lavender_defconfig
+
+          cat << 'EOF' >> arch/arm64/configs/nusantara_defconfig
+          CONFIG_KSU=y
+          CONFIG_KSU_MANUAL_HOOK=y
+          CONFIG_KPROBES=n
+          CONFIG_KSU_KPROBE_HOOKS=n
+          CONFIG_KSU_SUSFS=y
+          CONFIG_KSU_SUSFS_SUS_PATH=y
+          CONFIG_KSU_SUSFS_SUS_MOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_KSTAT=y
+          CONFIG_KSU_SUSFS_SUS_OVERLAYFS=y
+          CONFIG_KSU_SUSFS_TRY_UMOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y
+          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+          CONFIG_KSU_SUSFS_ENABLE_LOG=y
+          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+          CONFIG_KSU_SUSFS_SUS_MAP=y
+          CONFIG_KSU_SUSFS_SUS_MEMFD=y
+          CONFIG_SECCOMP=y
+          CONFIG_SECCOMP_FILTER=y
+          CONFIG_SECTION_MISMATCH_WARN_ONLY=y
+          EOF
 
           python3 -c '
           with open("include/linux/cred.h", "r") as f: c = f.read()
@@ -167,7 +189,7 @@ jobs:
 
       - name: Compile Kernel
         env:
-          DEFCONFIG: lavender_defconfig
+          DEFCONFIG: nusantara_defconfig
         run: |
           export PATH="$PWD/gcc64/bin:$PWD/gcc32/bin:$PATH"
           export ARCH=arm64
@@ -181,16 +203,16 @@ jobs:
             CROSS_COMPILE_ARM32=arm-eabi- \
             CONFIG_SECTION_MISMATCH_WARN_ONLY=y \
             KCFLAGS="-Wno-error -Wno-array-bounds -Wno-dangling-pointer -Wno-stringop-overread -Wno-address" \
-            Image.gz-dtb
+            Image.gz
 
       - name: Package AnyKernel3
         run: |
-          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+          cp out/arch/arm64/boot/Image.gz AnyKernel3/
           cd AnyKernel3
-          zip -r9 ../Lavender-4.14-KSUN-SUSFS-A11.zip * -x .git README.md *placeholder
+          zip -r9 ../Lavender-4.14-Nusantara-KSUN-SUSFS.zip * -x .git README.md *placeholder
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Lavender-4.14-KSUN-SUSFS-A11
-          path: Lavender-4.14-KSUN-SUSFS-A11.zip
+          name: Lavender-4.14-Nusantara-KSUN-SUSFS
+          path: Lavender-4.14-Nusantara-KSUN-SUSFS.zip
