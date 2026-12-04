@@ -42,15 +42,15 @@ jobs:
           DEFCONFIG: lavender_defconfig
         run: |
           export PATH="$PWD/clang/bin:$PATH"
-          clang --version
           export ARCH=arm64
           export SUBARCH=arm64
           export KBUILD_BUILD_USER="lavender"
           export KBUILD_BUILD_HOST="github"
 
-          make O=out $DEFCONFIG
+          make O=out CC=clang LLVM_IAS=1 $DEFCONFIG
           make -j$(nproc --all) O=out \
             CC=clang \
+            LLVM_IAS=1 \
             AR=llvm-ar \
             NM=llvm-nm \
             OBJCOPY=llvm-objcopy \
