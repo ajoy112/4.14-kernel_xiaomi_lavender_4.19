@@ -38,6 +38,9 @@ jobs:
 
           find KernelSU-Next/kernel -name "*.c" -exec sed -i '1i #include <linux/sched.h>\n#include <linux/susfs_def.h>\nstatic inline void susfs_set_current_proc_umounted(void) { current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC; }\nstatic inline bool susfs_is_current_proc_umounted(void) { return (current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) != 0; }' {} +
 
+          echo "void susfs_reorder_mnt_id(void) {}" >> fs/susfs.c
+          echo "void susfs_run_sus_path_loop(uid_t uid) {}" >> fs/susfs.c
+
           python3 -c '
           with open("KernelSU-Next/kernel/supercalls.c", "r") as f:
               sc = f.read()
@@ -110,7 +113,7 @@ jobs:
 
           sed -i 's/aarch64linux/aarch64elf/g' arch/arm64/Makefile
           sed -i 's/__compiletime_error/__compiletime_warning/g' include/linux/thread_info.h
-          sed -i 's/ipa_debugfs.o//g' drivers/platform/msm/ipa/ipa_v2/Makefile
+          echo "void __bad_copy_to(void) {} void __bad_copy_from(void) {}" >> init/main.c
           echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y" >> arch/arm64/configs/lavender_defconfig
