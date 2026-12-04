@@ -29,14 +29,21 @@ jobs:
           path: KernelSU-Next-Fresh
           fetch-depth: 1
 
-      - name: Sync KernelSU-Next, Official SUSFS 4.14 & Fix Scripts
+      - name: Checkout SUSFS 4.14 Core Files
+        uses: actions/checkout@v4
+        with:
+          repository: deepongi-labs/susfs4ksu
+          ref: kernel-4.14
+          path: susfs-match
+          fetch-depth: 1
+
+      - name: Sync KernelSU-Next, SUSFS 4.14 & Fix Scripts
         run: |
           rm -rf KernelSU-Next
           mv KernelSU-Next-Fresh KernelSU-Next
           ln -sfn ../KernelSU-Next/kernel drivers/kernelsu
           [ -f KernelSU-Next/kernel/Kbuild ] && sed -i 's/-Werror//g' KernelSU-Next/kernel/Kbuild || sed -i 's/-Werror//g' KernelSU-Next/kernel/Makefile
 
-          git clone -b kernel-4.14 --depth=1 https://gitlab.com susfs-match
           cp -f susfs-match/kernel_patches/fs/* fs/
           cp -f susfs-match/kernel_patches/include/linux/* include/linux/
 
