@@ -128,10 +128,10 @@ jobs:
           sed -i 's/aarch64linux/aarch64elf/g' arch/arm64/Makefile
           sed -i 's/__compiletime_error/__compiletime_warning/g' include/linux/thread_info.h
           echo "void __bad_copy_to(void) {} void __bad_copy_from(void) {}" >> init/main.c
+          sed -i '/config KALLSYMS_BASE_RELATIVE/,+2 s/default y/default n/' init/Kconfig
           echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y" >> arch/arm64/configs/lavender_defconfig
-          echo "# CONFIG_KALLSYMS_BASE_RELATIVE is not set" >> arch/arm64/configs/lavender_defconfig
 
           python3 -c '
           with open("include/linux/cred.h", "r") as f: c = f.read()
@@ -176,7 +176,6 @@ jobs:
           export KBUILD_BUILD_HOST="github"
 
           make O=out $DEFCONFIG
-          ./scripts/config --file out/.config -d KALLSYMS_BASE_RELATIVE
           make -j$(nproc --all) O=out \
             CROSS_COMPILE=aarch64-elf- \
             CROSS_COMPILE_ARM32=arm-eabi- \
