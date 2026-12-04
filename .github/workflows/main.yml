@@ -41,7 +41,9 @@ jobs:
           sed -i 's/stderr=subprocess.PIPE)/stderr=subprocess.PIPE, universal_newlines=True)/g' scripts/gcc-wrapper.py
           sed -i 's/sys.exit(1)/pass/g' scripts/gcc-wrapper.py
 
-          [ -f KernelSU-Next/kernel/policy/allowlist.c ] && sed -i '1i #include <linux/string.h>\nstatic inline ssize_t strscpy_pad(char *dest, const char *src, size_t count) { memset(dest, 0, count); return strscpy(dest, src, count); }' KernelSU-Next/kernel/policy/allowlist.c || true
+          for f in KernelSU-Next/kernel/*.c; do
+            sed -i '1i #include <linux/sched.h>\n#include <linux/susfs_def.h>\nstatic inline void susfs_set_current_proc_umounted(void) { current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC; }\nstatic inline bool susfs_is_current_proc_umounted(void) { return (current->susfs_task_state & TASK_STRUCT_NON_ROOT_USER_APP_PROC) != 0; }' "$f"
+          done
 
           echo "CONFIG_SECCOMP=y" >> arch/arm64/configs/lavender_defconfig
           echo "CONFIG_SECCOMP_FILTER=y" >> arch/arm64/configs/lavender_defconfig
